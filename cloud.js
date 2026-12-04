@@ -1,4 +1,4 @@
-import {config} from './firebase-config.js';
+import {config} from './firebase-config.js?v=authfix2';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,sendEmailVerification,sendPasswordResetEmail,onAuthStateChanged,signOut,inMemoryPersistence,setPersistence} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {getFirestore,doc,collection,getDoc,getDocs,setDoc,deleteDoc,writeBatch,onSnapshot,query,limit} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -6,12 +6,12 @@ const el=id=>document.getElementById(id), v=id=>el(id).value.trim(), msg=s=>el('
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let auth,db,user,team,role,stop=[];
 function clear(){stop.forEach(f=>f());stop=[];team=role=null;el('cloudTeam').hidden=true;el('cloudPlans').replaceChildren();el('cloudMembers').replaceChildren();el('cloudReports').replaceChildren();}
-function action(id,fn){el(id).onclick=async()=>{try{el(id).disabled=true;await fn()}catch(e){msg('操作できませんでした: '+(e.code||e.message))}finally{el(id).disabled=false}}}
+function action(id,fn){el(id).onclick=async()=>{try{el(id).disabled=true;msg('処理中…');await fn()}catch(e){msg('操作できませんでした: '+(e.code||e.message))}finally{el(id).disabled=false}}}
 if(!config.projectId){msg('Firebase未設定。設定ファイルを編集してください。')}else{
-const app=initializeApp(config);auth=getAuth(app);db=getFirestore(app);await setPersistence(auth,inMemoryPersistence);
+const app=initializeApp(config);auth=getAuth(app);db=getFirestore(app);await setPersistence(auth,inMemoryPersistence);msg('Firebase接続済み：ログインまたは新規登録してください');
 onAuthStateChanged(auth,u=>{clear();user=u;el('cloudAuth').hidden=!!u;el('cloudAccount').hidden=!u;el('cloudJoin').hidden=!u?.emailVerified;msg(u?(u.emailVerified?'認証済み':'確認メールを開き、認証後に再ログインしてください'):'ログインしてください')});
 action('cloudRegister',async()=>{const r=await createUserWithEmailAndPassword(auth,v('cloudEmail'),el('cloudPass').value);await sendEmailVerification(r.user);msg('確認メールを送信しました')});
-action('cloudLogin',()=>signInWithEmailAndPassword(auth,v('cloudEmail'),el('cloudPass').value));action('cloudReset',async()=>{await sendPasswordResetEmail(auth,v('cloudEmail'));msg('再設定メールを送信しました')});action('cloudLogout',()=>signOut(auth));action('cloudVerify',()=>sendEmailVerification(user));
+action('cloudLogin',async()=>{if(!v('cloudEmail')||!el('cloudPass').value)throw Error('メールアドレスとパスワードを入力してください');await signInWithEmailAndPassword(auth,v('cloudEmail'),el('cloudPass').value)});action('cloudReset',async()=>{await sendPasswordResetEmail(auth,v('cloudEmail'));msg('再設定メールを送信しました')});action('cloudLogout',()=>signOut(auth));action('cloudVerify',()=>sendEmailVerification(user));
 const ref=(...p)=>doc(db,'teams',...p), col=(...p)=>collection(db,'teams',...p);
 action('cloudCreate',async()=>{const t=crypto.randomUUID(), b=writeBatch(db);b.set(ref(t),{name:v('cloudName'),owner:user.uid});b.set(ref(t,'members',user.uid),{role:'owner',name:v('cloudDisplay')});await b.commit();el('cloudCode').value=t;await open(t)});
 action('cloudRequest',async()=>{const t=v('cloudCode');if(!/^[a-f0-9-]{36}$/.test(t))throw Error('招待コードを確認');await setDoc(ref(t,'requests',user.uid),{name:v('cloudDisplay')});msg('参加申請を送信しました。承認後にチームを開いてください')});action('cloudOpen',()=>open(v('cloudCode')));
