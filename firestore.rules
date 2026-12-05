@@ -1,0 +1,32 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+ function verified(){return request.auth != null && request.auth.token.email_verified == true;}
+ function member(t){return verified() && exists(/databases/$(database)/documents/teams/$(t)/members/$(request.auth.uid));}
+ function owner(t){return member(t) && get(/databases/$(database)/documents/teams/$(t)/members/$(request.auth.uid)).data.role == 'owner';}
+ function coach(t){return member(t) && get(/databases/$(database)/documents/teams/$(t)/members/$(request.auth.uid)).data.role in ['owner','coach'];}
+ function text(s,n){return s is string && s.size() > 0 && s.size() <= n;}
+function validReport(x){return x.keys().hasOnly(['sleep', 'fatigue', 'pain', 'mood', 'minutes', 'rpe', 'attendance', 'note', 'quality', 'stress', 'motivation', 'area', 'preNote', 'postPain', 'preAt', 'postAt']) && (!('sleep' in x) || (x.sleep is number && x.sleep >= 0 && x.sleep <= 24)) && (!('minutes' in x) || (x.minutes is int && x.minutes >= 0 && x.minutes <= 1440)) && (!('rpe' in x) || (x.rpe is int && x.rpe >= 0 && x.rpe <= 10)) && (!('attendance' in x) || (x.attendance in ['参加','欠席','未定'])) && (!('fatigue' in x) || (x.fatigue in [1,2,3,4,5])) && (!('pain' in x) || (x.pain in [1,2,3,4,5])) && (!('mood' in x) || (x.mood in [1,2,3,4,5])) && (!('quality' in x) || (x.quality in [1,2,3,4,5])) && (!('stress' in x) || (x.stress in [1,2,3,4,5])) && (!('motivation' in x) || (x.motivation in [1,2,3,4,5])) && (!('note' in x) || (x.note is string && x.note.size() <= 1000)) && (!('preNote' in x) || (x.preNote is string && x.preNote.size() <= 1000)) && (!('area' in x) || (x.area is string && x.area.size() <= 120)) && (!('postPain' in x) || (x.postPain is string && x.postPain.size() <= 120)) && (!('preAt' in x) || (x.preAt is timestamp && x.preAt <= request.time)) && (!('postAt' in x) || (x.postAt is timestamp && x.postAt <= request.time)) && (!('preAt' in x) || x.keys().hasAll(['sleep','fatigue','pain','mood'])) && (!('postAt' in x) || x.keys().hasAll(['minutes','rpe','attendance']));}
+ match /teams/{t} {
+ allow get: if member(t); allow list: if false;
+ allow create: if verified() && request.resource.data.keys().hasOnly(['name','owner']) && text(request.resource.data.name,100) && request.resource.data.owner == request.auth.uid && getAfter(/databases/$(database)/documents/teams/$(t)/members/$(request.auth.uid)).data.role == 'owner';
+ match /members/{u} {
+ allow get: if verified() && (request.auth.uid == u || coach(t)); allow list: if coach(t);
+ allow create: if verified() && request.resource.data.keys().hasOnly(['role','name']) && text(request.resource.data.name,80) && ((u == request.auth.uid && request.resource.data.role == 'owner' && !exists(/databases/$(database)/documents/teams/$(t)) && getAfter(/databases/$(database)/documents/teams/$(t)).data.owner == u) || (owner(t) && request.resource.data.role in ['coach','athlete'] && exists(/databases/$(database)/documents/teams/$(t)/requests/$(u))));
+ allow delete: if owner(t) && resource.data.role != 'owner';
+ }
+ match /requests/{u} {
+ allow create: if verified() && u == request.auth.uid && !member(t) && request.resource.data.keys().hasOnly(['name']) && text(request.resource.data.name,80);
+ allow get: if verified() && (u == request.auth.uid || owner(t)); allow list: if owner(t); allow delete: if owner(t) || (verified() && u == request.auth.uid);
+ }
+ match /plans/{p} {
+ allow read: if member(t); allow create,update: if coach(t) && request.resource.data.keys().hasOnly(['title','body','date']) && text(request.resource.data.title,100) && text(request.resource.data.body,12000) && text(request.resource.data.date,10); allow delete: if coach(t);
+ }
+ match /reports/{u}/days/{d} {
+ allow read: if member(t) && (u == request.auth.uid || coach(t));
+ allow create,update: if member(t) && u == request.auth.uid && validReport(request.resource.data) && d.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}');
+ allow delete: if member(t) && u == request.auth.uid;
+ }
+ }
+ }
+}
